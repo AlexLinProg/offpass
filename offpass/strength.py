@@ -1,5 +1,7 @@
 import math
 import string
+from functools import lru_cache
+from importlib import resources
 
 # guesses per second, rough numbers
 OFFLINE_FAST = 1e10   # fast hash (md5, ntlm) on a few gpus
@@ -51,3 +53,48 @@ def human_time(seconds):
             plural = "centuries" if name == "century" else name + "s"
             return f"{n} {name if n == 1 else plural}"
     return "less than a second"
+
+
+@lru_cache(maxsize=1)
+def load_common():
+    text = resources.files("offpass").joinpath("common.txt").read_text(encoding="utf-8")
+    ranks = {}
+    for line in text.splitlines():
+        pw = line.strip()
+        if pw and not pw.startswith("#") and pw not in ranks:
+            ranks[pw] = len(ranks) + 1
+    return ranks
+
+
+def common_rank(password):
+    return load_common().get(password.lower())
+
+
+def score(bits):
+    # 0..4, like most meters do
+    for i, limit in enumerate((28, 36, 60, 80)):
+        if bits < limit:
+            return i
+    return 4
+
+
+LABELS = ("very weak", "weak", "fair", "strong", "very strong")
+
+
+def check_password(password):
+    rank = common_rank(password)
+    if rank:
+        # attacker tries the top list first
+        bits = math.log2(rank) + (1 if password != password.lower() else 0)
+    else:
+        bits = naive_entropy(password)
+    s = score(bits)
+    return {
+        "length": len(password),
+        "bits": round(bits, 1),
+        "score": s,
+        "label": LABELS[s],
+        "common": bool(rank),
+        "offline": human_time(crack_seconds(bits, OFFLINE_FAST)),
+        "online": human_time(crack_seconds(bits, ONLINE)),
+    }
