@@ -36,6 +36,8 @@ def naive_entropy(password):
 
 def crack_seconds(bits, rate):
     # on average the attacker finds it after half of the space
+    if bits > 1000:
+        return math.inf
     return 2 ** bits / 2 / rate
 
 
@@ -81,20 +83,54 @@ def score(bits):
 LABELS = ("very weak", "weak", "fair", "strong", "very strong")
 
 
+# patterns are slow on huge input
+PATTERN_LIMIT = 128
+
+ADVICE = {
+    "common": "it is in the list of popular passwords, pick something else",
+    "word": "dictionary words are guessed first, use more of them or random chars",
+    "keyboard": "keyboard walks like qwerty are in every cracking list",
+    "sequence": "avoid sequences like abc or 123",
+    "repeat": "repeated chars and chunks add almost nothing",
+    "year": "years are easy to guess, especially birth years",
+}
+
+
 def check_password(password):
-    rank = common_rank(password)
-    if rank:
-        # attacker tries the top list first
-        bits = math.log2(rank) + (1 if password != password.lower() else 0)
+    if not isinstance(password, str):
+        raise TypeError("password must be str")
+    naive = naive_entropy(password)
+    if not password:
+        bits, used = 0.0, []
     else:
-        bits = naive_entropy(password)
+        from .patterns import cheapest_cover, find_all
+        char_bits = math.log2(max(charset_size(password), 2))
+        bits, used = 0.0, []
+        # long input goes in chunks, so it stays fast
+        for i in range(0, len(password), PATTERN_LIMIT):
+            chunk = password[i:i + PATTERN_LIMIT]
+            b, u = cheapest_cover(chunk, find_all(chunk, load_common()), char_bits)
+            bits += b
+            used += u
+        bits = min(bits, naive)
+
     s = score(bits)
+    tips = []
+    for kind in dict.fromkeys(m.kind for m in used):
+        tips.append(ADVICE[kind])
+    if len(password) < 12:
+        tips.append("make it longer, 12+ chars or 4+ words")
+    if s >= 3 and not used:
+        tips = []
     return {
         "length": len(password),
         "bits": round(bits, 1),
+        "naive_bits": round(naive, 1),
         "score": s,
         "label": LABELS[s],
-        "common": bool(rank),
+        "common": common_rank(password) is not None,
+        "patterns": [{"kind": m.kind, "token": m.token} for m in used],
         "offline": human_time(crack_seconds(bits, OFFLINE_FAST)),
         "online": human_time(crack_seconds(bits, ONLINE)),
+        "advice": tips,
     }
