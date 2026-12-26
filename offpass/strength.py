@@ -120,7 +120,8 @@ def check_password(password):
         tips.append(ADVICE[kind])
     if len(password) < 12:
         tips.append("make it longer, 12+ chars or 4+ words")
-    if s >= 3 and not used:
+    if s >= 3:
+        # strong enough, no need to nag
         tips = []
     return {
         "length": len(password),
