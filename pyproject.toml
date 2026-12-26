@@ -11,6 +11,9 @@ requires-python = ">=3.10"
 license = {text = "MIT"}
 dependencies = []
 
+[project.scripts]
+offpass = "offpass.cli:main"
+
 [tool.setuptools]
 packages = ["offpass"]
 
